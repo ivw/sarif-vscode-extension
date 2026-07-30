@@ -8,7 +8,7 @@ import { observer } from 'mobx-react';
 import * as React from 'react';
 import { Component, Fragment } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Location, Result, StackFrame, ThreadFlowLocation } from 'sarif';
+import { CodeFlow, Result, StackFrame, ThreadFlowLocation } from 'sarif';
 import { parseArtifactLocation, parseLocation, decodeFileUri } from '../shared';
 import './details.scss';
 import './index.scss';
@@ -28,8 +28,8 @@ type TabName = 'Info' | 'Analysis Steps';
 interface DetailsProps { result: Result, resultsFixed: string[], height: IObservableValue<number> }
 @observer export class Details extends Component<DetailsProps> {
     private selectedTab = observable.box<TabName>('Info')
-    @computed private get threadFlowLocations(): ThreadFlowLocation[] {
-		return this.props.result?.codeFlows?.[0]?.threadFlows?.[0].locations ?? [];
+    @computed private get codeFlows(): CodeFlow[] {
+		return this.props.result?.codeFlows ?? [];
 	}
     @computed private get stacks() {
         return this.props.result?.stacks;
@@ -37,8 +37,8 @@ interface DetailsProps { result: Result, resultsFixed: string[], height: IObserv
     constructor(props: DetailsProps) {
         super(props);
         autorun(() => {
-            const hasThreadFlows = !!this.threadFlowLocations.length;
-            this.selectedTab.set(hasThreadFlows ? 'Analysis Steps' : 'Info');
+            const hasOneCodeFlow = this.codeFlows.length === 1 && this.codeFlows[0].threadFlows?.[0]?.locations?.[0];
+            this.selectedTab.set(hasOneCodeFlow ? 'Analysis Steps' : 'Info');
         });
     }
     render() {
@@ -140,31 +140,45 @@ interface DetailsProps { result: Result, resultsFixed: string[], height: IObserv
                         </div>
                     </div>
                 </Tab>
-                <Tab name="Analysis Steps" count={this.threadFlowLocations.length}>
-                    <div className="svDetailsBody svDetailsCodeflowAndStacks">
-                        {(() => {
-                            const renderThreadFlowLocation = (threadFlowLocation: ThreadFlowLocation) => {
-                                const marginLeft = ((threadFlowLocation.nestingLevel ?? 1) - 1) * 24;
-                                const { message, uri, region } = parseLocation(result, threadFlowLocation.location);
-                                return <>
-                                    <div className="ellipsis" style={{ marginLeft }}>{message ?? '—'}</div>
-                                    <div className="svSecondary">{uri?.file ?? '—'}</div>
-                                    <div className="svLineNum">{region?.startLine}:{region?.startColumn ?? 1}</div>
-                                </>;
-                            };
+                {this.codeFlows.map((codeFlow, i) => {
+                    let name = 'Analysis Steps';
+                    if (this.codeFlows.length > 1) {
+                        if (codeFlow.message?.text) {
+                            name = codeFlow.message.text;
+                        } else {
+                            name = `Flow ${i + 1}`;
+                        }
+                    }
 
-                            const selection = observable.box<ThreadFlowLocation | undefined>(undefined, { deep: false });
-                            selection.observe(change => {
-                                const threadFlowLocation = change.newValue;
-                                postSelectArtifact(result, threadFlowLocation?.location?.physicalLocation);
-                            });
+                    const locations = codeFlow.threadFlows?.[0]?.locations ?? [];
+                    return (
+                        <Tab name={name} count={locations.length}>
+                            <div className="svDetailsBody svDetailsCodeflowAndStacks">
+                                {(() => {
+                                    const renderThreadFlowLocation = (threadFlowLocation: ThreadFlowLocation) => {
+                                        const marginLeft = ((threadFlowLocation.nestingLevel ?? 1) - 1) * 24;
+                                        const { message, uri, region } = parseLocation(result, threadFlowLocation.location);
+                                        return <>
+                                            <div className="ellipsis" style={{ marginLeft }}>{message ?? '—'}</div>
+                                            <div className="svSecondary">{uri?.file ?? '—'}</div>
+                                            <div className="svLineNum">{region?.startLine}:{region?.startColumn ?? 1}</div>
+                                        </>;
+                                    };
 
-                            return <List items={this.threadFlowLocations} renderItem={renderThreadFlowLocation} selection={selection} allowClear>
-                                <span className="svSecondary">No analysis steps in selected result.</span>
-                            </List>;
-                        })()}
-                    </div>
-                </Tab>
+                                    const selection = observable.box<ThreadFlowLocation | undefined>(undefined, { deep: false });
+                                    selection.observe(change => {
+                                        const threadFlowLocation = change.newValue;
+                                        postSelectArtifact(result, threadFlowLocation?.location?.physicalLocation);
+                                    });
+
+                                    return <List items={locations} renderItem={renderThreadFlowLocation} selection={selection} allowClear>
+                                        <span className="svSecondary">No analysis steps in selected result.</span>
+                                    </List>;
+                                })()}
+                            </div>
+                        </Tab>
+                    );
+                })}
                 <Tab name="Stacks" count={this.stacks?.length || 0}>
                     <div className="svDetailsBody">
                         {(() => {
