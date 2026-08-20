@@ -23,11 +23,20 @@ function uriTransformer(uri: string) {
     return ReactMarkdown.uriTransformer(uri);
 }
 
-type TabName = 'Info' | 'Analysis Steps';
+function getCodeFlowTabName(codeFlow: CodeFlow, index: number | null): string {
+    if (codeFlow.message?.text) {
+        return codeFlow.message.text;
+    }
+    if (index !== null) {
+        return `Flow ${index + 1}`;
+    }
+    return 'Analysis Steps';
+}
+
 
 interface DetailsProps { result: Result, resultsFixed: string[], height: IObservableValue<number> }
 @observer export class Details extends Component<DetailsProps> {
-    private selectedTab = observable.box<TabName>('Info')
+    private selectedTab = observable.box<string>('Info')
     @computed private get codeFlows(): CodeFlow[] {
 		return this.props.result?.codeFlows ?? [];
 	}
@@ -37,8 +46,7 @@ interface DetailsProps { result: Result, resultsFixed: string[], height: IObserv
     constructor(props: DetailsProps) {
         super(props);
         autorun(() => {
-            const hasOneCodeFlow = this.codeFlows.length === 1 && this.codeFlows[0].threadFlows?.[0]?.locations?.[0];
-            this.selectedTab.set(hasOneCodeFlow ? 'Analysis Steps' : 'Info');
+            this.selectedTab.set(this.codeFlows[0] ? getCodeFlowTabName(this.codeFlows[0], this.codeFlows.length > 1 ? 0 : null) : 'Info');
         });
     }
     render() {
@@ -141,22 +149,14 @@ interface DetailsProps { result: Result, resultsFixed: string[], height: IObserv
                     </div>
                 </Tab>
                 {this.codeFlows.map((codeFlow, i) => {
-                    let name = 'Analysis Steps';
-                    if (this.codeFlows.length > 1) {
-                        if (codeFlow.message?.text) {
-                            name = codeFlow.message.text;
-                        } else {
-                            name = `Flow ${i + 1}`;
-                        }
-                    }
-
+                    const name = getCodeFlowTabName(codeFlow, this.codeFlows.length > 1 ? i : null);
                     const locations = codeFlow.threadFlows?.[0]?.locations ?? [];
                     return (
                         <Tab name={name} count={locations.length}>
                             <div className="svDetailsBody svDetailsCodeflowAndStacks">
                                 {(() => {
                                     const renderThreadFlowLocation = (threadFlowLocation: ThreadFlowLocation) => {
-                                        const marginLeft = ((threadFlowLocation.nestingLevel ?? 1) - 1) * 24;
+                                        const marginLeft = (threadFlowLocation.nestingLevel ?? 0) * 24;
                                         const { message, uri, region } = parseLocation(result, threadFlowLocation.location);
                                         return <>
                                             <div className="ellipsis" style={{ marginLeft }}>{message ?? '—'}</div>
